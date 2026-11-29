@@ -32,10 +32,7 @@ def importar_por_link(url: str, apenas_cc: bool = True) -> dict:
             info = ydl.extract_info(url, download=False)
 
         if apenas_cc and not verificar_creative_commons(info):
-            return {
-                "ok": False,
-                "erro": "Bloqueado pelo filtro: vídeo sem licença Creative Commons."
-            }
+            return {"ok": False, "erro": "Bloqueado: vídeo sem licença Creative Commons."}
 
         saida = os.path.join(PASTA_ENTRADA, "%(id)s.%(ext)s")
         opcoes_download = {
@@ -48,13 +45,8 @@ def importar_por_link(url: str, apenas_cc: bool = True) -> dict:
             dados = ydl.extract_info(url, download=True)
             arquivo_final = ydl.prepare_filename(dados)
             if not arquivo_final.endswith(".mp4"):
-                arquivo_final = os.path.splitext(arquivo_final)[0] + ".mp4"
+                arquivo_final = os.path.splitext(arquivo_final) + ".mp4"
 
-        return {
-            "ok": True,
-            "caminho": arquivo_final,
-            "titulo": dados.get("title", "Video_Importado")
-        }
+        return {"ok": True, "caminho": arquivo_final, "titulo": dados.get("title", "Video")}
     except Exception as e:
         return {"ok": False, "erro": f"Falha ao importar link: {str(e)}"}
-      w
