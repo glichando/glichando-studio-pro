@@ -3,7 +3,7 @@ yt-dlp>=2024.10.22
 moviepy==1.0.3
 openai-whisper
 edge-tts
-TTS
+coqui-tts
 opencv-python-headless
 Pillow
 numpy<2.0.0
