@@ -1,4 +1,6 @@
+import os
 import whisper
+from google import genai
 from moviepy.editor import VideoFileClip
 
 _MODELO_WHISPER = None
@@ -14,11 +16,29 @@ def _carregar_whisper():
 def gerar_roteiro_tiktok_shop(produto: str, dor_publico: str) -> str:
     nome = produto.strip() or "este produto"
     dor = dor_publico.strip() or "perder tempo no dia a dia"
+    chave = os.environ.get("GEMINI_A", "").strip()
+
+    if chave:
+        try:
+            cliente = genai.Client(api_key=chave)
+            prompt = (
+                f"Crie um roteiro curto de 20 segundos para TikTok Shop sobre '{nome}' "
+                f"resolvendo a dor '{dor}'. Formato obrigatório em 3 linhas diretas: "
+                "[GANCHO 0-3s], [PROVA 3-15s] e [CTA CARRINHO LARANJA 15-20s]."
+            )
+            resposta = cliente.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt
+            )
+            if resposta and resposta.text:
+                return resposta.text.strip()
+        except Exception:
+            pass
+
     return (
-        f"[GANCHO - 0a3s] Pare de sofrer com {dor} agora mesmo!\n"
-        f"[CORPO - 3a15s] Eu testei o {nome} e o resultado me surpreendeu. "
-        f"Ele resolve isso de forma simples, rápida e sem complicação.\n"
-        f"[CTA - 15a22s] O link oficial está aqui no carrinho laranja antes que acabe!"
+        f"[GANCHO 0-3s] Pare de sofrer com {dor} agora mesmo!\n"
+        f"[PROVA 3-15s] Eu testei o {nome} e resolveu isso em segundos.\n"
+        f"[CTA CARRINHO LARANJA 15-20s] Garanta o seu no link abaixo antes que acabe!"
     )
 
 
@@ -53,5 +73,5 @@ def extrair_cortes_narrativos(caminho_video: str, duracao_alvo: int = 35) -> lis
     except Exception:
         with VideoFileClip(caminho_video) as clip:
             fim = min(duracao_alvo, clip.duration)
-            return [{"inicio": 0.0, "fim": round(fim, 2), "duracao": round(fim, 1), "roteiro": "Corte direto inicial"}]
-          
+            return [{"inicio": 0.0, "fim": round(fim, 2), "duracao": round(fim, 1), "roteiro": "Corte direto"}]
+            
