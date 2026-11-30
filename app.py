@@ -22,7 +22,7 @@ def executar_fluxo(link, arquivo_mp4, produto, dor, vel, tom, emocao):
     video_base = res_in["caminho"]
     roteiro = diretor_mod.gerar_roteiro_tiktok_shop(produto, dor) if produto.strip() else ""
     cortes = diretor_mod.extrair_cortes_narrativos(video_base, duracao_alvo=30)
-    corte_top = cortes if cortes else {"inicio": 0.0, "fim": 30.0, "roteiro": roteiro}
+    corte_top = cortes[0] if cortes else {"inicio": 0.0, "fim": 30.0, "roteiro": roteiro}
     texto_final = roteiro or corte_top.get("roteiro", "")
 
     res_edit = editor_mod.renderizar_master_vertical(video_base, corte_top["inicio"], corte_top["fim"], texto_final)
@@ -50,15 +50,15 @@ with gr.Blocks(css=CSS_OLED, title="glichando Studio Pro") as app:
             gr.Markdown("### 🎙️ Calibração de Voz por Blocos (Aprove só o que ficar bom)")
             status_voz = gr.Textbox(label="Status da Voz Mestre", value="Grave e aprove os 3 blocos abaixo.", interactive=False)
 
-            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO[0]}**")
             aud_1 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 1")
             btn_b1 = gr.Button("✅ Aprovar e Salvar Bloco 1")
 
-            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO[1]}**")
             aud_2 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 2")
             btn_b2 = gr.Button("✅ Aprovar e Salvar Bloco 2")
 
-            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO[2]}**")
             aud_3 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 3")
             btn_b3 = gr.Button("✅ Aprovar e Salvar Bloco 3")
 
