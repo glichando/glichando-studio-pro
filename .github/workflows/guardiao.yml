@@ -1,0 +1,29 @@
+name: Agente Guardiao - Seguranca e Sintaxe
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  auditoria-automatica:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar codigo do repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar ambiente Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Instalar auditores leves
+        run: pip install flake8 bandit
+
+      - name: Verificar erros de sintaxe e indentacao
+        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Auditar seguranca do codigo aberto
+        run: bandit -r . -ll -ii -x ./.github
+        
