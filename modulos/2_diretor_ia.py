@@ -1,7 +1,8 @@
+import json
 import os
+import re
 import whisper
 from google import genai
-from moviepy.editor import VideoFileClip
 
 _MODELO_WHISPER = None
 
@@ -23,15 +24,12 @@ def gerar_roteiro_tiktok_shop(produto: str, dor_publico: str) -> str:
             cliente = genai.Client(api_key=chave)
             prompt = (
                 f"Crie um roteiro curto de 20 segundos para TikTok Shop sobre '{nome}' "
-                f"resolvendo a dor '{dor}'. Formato obrigatório em 3 linhas diretas: "
+                f"resolvendo a dor '{dor}'. Formato direto em 3 linhas: "
                 "[GANCHO 0-3s], [PROVA 3-15s] e [CTA CARRINHO LARANJA 15-20s]."
             )
-            resposta = cliente.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt
-            )
-            if resposta and resposta.text:
-                return resposta.text.strip()
+            resp = cliente.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+            if resp and resp.text:
+                return resp.text.strip()
         except Exception:
             pass
 
@@ -42,36 +40,39 @@ def gerar_roteiro_tiktok_shop(produto: str, dor_publico: str) -> str:
     )
 
 
-def extrair_cortes_narrativos(caminho_video: str, duracao_alvo: int = 35) -> list:
+def extrair_cortes_narrativos(caminho_midia: str, duracao_alvo: int = 35, qtd_cortes: int = 3) -> list:
     try:
         modelo = _carregar_whisper()
-        resultado = modelo.transcribe(caminho_video, fp16=False)
-        segmentos = resultado.get("segments", [])
+        res = modelo.transcribe(caminho_midia, fp16=False)
+        segmentos = res.get("segments", [])
         if not segmentos:
-            return []
+            return [{"inicio": 0.0, "fim": float(duracao_alvo), "roteiro": "Corte direto"}]
 
-        cortes = []
-        inicio_bloco = segmentos[0]["start"]
-        texto_acumulado = []
+        linhas = [f"[{round(s['start'], 1)}s - {round(s['end'], 1)}s] {s['text'].strip()}" for s in segmentos]
+        transcricao_marcada = "\n".join(linhas[:250])
+        chave = os.environ.get("GEMINI_A", "").strip()
 
-        for seg in segmentos:
-            texto_acumulado.append(seg["text"].strip())
-            fim_atual = seg["end"]
-            duracao = fim_atual - inicio_bloco
+        if chave:
+            try:
+                cliente = genai.Client(api_key=chave)
+                prompt = (
+                    f"Analise esta transcrição com tempos e escolha os {qtd_cortes} melhores cortes virais "
+                    f"de cerca de {duracao_alvo} segundos com começo, meio e fim claros. "
+                    "Responda APENAS um JSON válido neste formato exato: "
+                    '[{"inicio": 10.0, "fim": 45.0, "roteiro": "resumo da fala"}]\n\n'
+                    f"{transcricao_marcada}"
+                )
+                resp = cliente.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+                bloco_json = re.search(r"\[.*\]", resp.text or "", re.DOTALL)
+                if bloco_json:
+                    dados = json.loads(bloco_json.group(0))
+                    if isinstance(dados, list) and dados:
+                        return dados[:qtd_cortes]
+            except Exception:
+                pass
 
-            if duracao >= duracao_alvo and seg["text"].strip().endswith((".", "!", "?")):
-                cortes.append({
-                    "inicio": round(inicio_bloco, 2),
-                    "fim": round(fim_atual, 2),
-                    "duracao": round(duracao, 1),
-                    "roteiro": " ".join(texto_acumulado)
-                })
-                inicio_bloco = fim_atual
-                texto_acumulado = []
-
-        return cortes[:5]
+        fim_padrao = min(float(duracao_alvo), float(segmentos[-1]["end"]))
+        return [{"inicio": 0.0, "fim": round(fim_padrao, 2), "roteiro": " ".join(s["text"].strip() for s in segmentos[:6])}]
     except Exception:
-        with VideoFileClip(caminho_video) as clip:
-            fim = min(duracao_alvo, clip.duration)
-            return [{"inicio": 0.0, "fim": round(fim, 2), "duracao": round(fim, 1), "roteiro": "Corte direto"}]
-            
+        return [{"inicio": 0.0, "fim": float(duracao_alvo), "roteiro": "Corte direto"}]
+        
