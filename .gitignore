@@ -1,0 +1,15 @@
+# Protecao de privacidade e arquivos sensiveis
+.env
+*.key
+*.pem
+secrets.json
+
+# Midias pessoais, voz clonada e videos gerados
+workspace/
+*.wav
+*.mp3
+*.mp4
+
+# Arquivos temporarios do Python
+__pycache__/
+*.pyc
