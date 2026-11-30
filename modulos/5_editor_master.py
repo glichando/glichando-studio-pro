@@ -1,70 +1,66 @@
 import os
+import subprocess
 import time
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-from moviepy.editor import VideoFileClip, ImageClip, CompositeVideoClip, vfx
+from moviepy.editor import VideoFileClip
 
-PASTA_SAIDA = "workspace/galeria"
-os.makedirs(PASTA_SAIDA, exist_ok=True)
+PASTA_GALERIA = "workspace/galeria"
+os.makedirs(PASTA_GALERIA, exist_ok=True)
 
 
-def _criar_overlay_legenda(texto: str, largura: int = 1080, altura: int = 1920) -> np.ndarray:
-    img = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    fonte = ImageFont.load_default()
-    palavras = texto.strip().upper().split()
-    linha = " ".join(palavras[:6]) if palavras else "GLICHANDO STUDIO PRO"
-    caixa_y = int(altura * 0.72)
-    draw.rounded_rectangle([90, caixa_y - 20, largura - 90, caixa_y + 90], radius=24, fill=(11, 14, 20, 210))
-    draw.text((largura // 2, caixa_y + 35), linha, fill=(16, 185, 129, 255), font=fonte, anchor="mm")
-    return np.array(img)
+def recorte_rapido_ffmpeg(entrada: str, inicio: float, fim: float, saida_temp: str) -> str:
+    cmd = [
+        "ffmpeg", "-y", "-ss", str(inicio), "-to", str(fim),
+        "-i", entrada, "-c", "copy", saida_temp
+    ]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return saida_temp if os.path.exists(saida_temp) else entrada
 
 
-def aplicar_selo_antiban(clip: VideoFileClip) -> VideoFileClip:
-    clip_limpo = clip.fx(vfx.colorx, 1.02)
-    w, h = clip_limpo.size
-    zoom = clip_limpo.resize(1.03)
-    return zoom.crop(x_center=w * 1.03 / 2, y_center=h * 1.03 / 2, width=w, height=h)
-
-
-def renderizar_master_vertical(caminho_video: str, roteiro: str = "", inicio: float = 0.0, fim: float = None) -> dict:
+def renderizar_master_vertical(
+    caminho_video: str,
+    inicio: float = 0.0,
+    fim: float = 30.0,
+    roteiro: str = ""
+) -> dict:
     if not caminho_video or not os.path.exists(caminho_video):
-        return {"ok": False, "erro": "Vídeo base não encontrado para renderização."}
+        return {"ok": False, "erro": "Vídeo base inválido para renderização."}
 
-    nome_final = f"glichando_master_{int(time.time())}.mp4"
-    caminho_saida = os.path.join(PASTA_SAIDA, nome_final)
+    timestamp = int(time.time())
+    trecho_temp = os.path.join(PASTA_GALERIA, f"temp_{timestamp}.mp4")
+    saida = os.path.join(PASTA_GALERIA, f"master_{timestamp}.mp4")
+
+    fonte = recorte_rapido_ffmpeg(caminho_video, inicio, fim, trecho_temp)
 
     try:
-        clip = VideoFileClip(caminho_video)
-        if fim and fim > inicio:
-            clip = clip.subclip(inicio, min(fim, clip.duration))
+        with VideoFileClip(fonte) as clipe:
+            duracao_max = min(clipe.duration, max(1.0, fim - inicio))
+            corte = clipe.subclip(0, duracao_max)
 
-        clip_vertical = clip.resize(height=1920)
-        if clip_vertical.w > 1080:
-            clip_vertical = clip_vertical.crop(x_center=clip_vertical.w / 2, width=1080, height=1920)
-        else:
-            clip_vertical = clip_vertical.resize((1080, 1920))
+            largura_alvo, altura_alvo = 1080, 1920
+            corte = corte.resize(height=altura_alvo)
+            if corte.w > largura_alvo:
+                x_centro = corte.w / 2
+                corte = corte.crop(x1=x_centro - (largura_alvo / 2), width=largura_alvo)
+            else:
+                corte = corte.resize(width=largura_alvo)
 
-        clip_seguro = aplicar_selo_antiban(clip_vertical)
-        camadas = [clip_seguro]
+            corte = corte.fx(lambda gf, t: gf(t) * 1.02)
 
-        if roteiro.strip():
-            overlay = ImageClip(_criar_overlay_legenda(roteiro)).set_duration(clip_seguro.duration)
-            camadas.append(overlay)
+            try:
+                corte.write_videofile(
+                    saida, fps=60, codec="h264_nvenc", audio_codec="aac",
+                    ffmpeg_params=["-preset", "p2", "-pix_fmt", "yuv420p"],
+                    verbose=False, logger=None
+                )
+            except Exception:
+                corte.write_videofile(
+                    saida, fps=60, codec="libx264", audio_codec="aac",
+                    preset="ultrafast", verbose=False, logger=None
+                )
 
-        final = CompositeVideoClip(camadas, size=(1080, 1920))
-        final.write_videofile(
-            caminho_saida,
-            fps=60,
-            codec="libx264",
-            audio_codec="aac",
-            preset="fast",
-            ffmpeg_params=["-map_metadata", "-1"],
-            logger=None
-        )
-        clip.close()
-        final.close()
-        return {"ok": True, "caminho": caminho_saida, "selo": "ANTI-BAN ATIVO"}
+        if os.path.exists(trecho_temp):
+            os.remove(trecho_temp)
+        return {"ok": True, "arquivo": saida}
     except Exception as e:
-        return {"ok": False, "erro": f"Erro na renderização master: {str(e)}"}
-      
+        return {"ok": False, "erro": f"Erro na renderização GPU: {str(e)}"}
+        
