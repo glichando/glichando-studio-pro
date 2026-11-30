@@ -1,77 +1,85 @@
-import importlib.util
-import os
+import importlib
 import gradio as gr
 
-
-def _carregar(nome, caminho):
-    spec = importlib.util.spec_from_file_location(nome, caminho)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-m_entrada = _carregar("entrada", "modulos/1_entrada.py")
-m_diretor = _carregar("diretor", "modulos/2_diretor_ia.py")
-m_voz = _carregar("voz", "modulos/3_estudio_voz.py")
-m_avatar = _carregar("avatar", "modulos/4_avatar_ia.py")
-m_editor = _carregar("editor", "modulos/5_editor_master.py")
+entrada_mod = importlib.import_module("modulos.1_entrada")
+diretor_mod = importlib.import_module("modulos.2_diretor_ia")
+voz_mod = importlib.import_module("modulos.3_estudio_voz")
+avatar_mod = importlib.import_module("modulos.4_avatar_ia")
+editor_mod = importlib.import_module("modulos.5_editor_master")
 
 CSS_OLED = """
-body, .gradio-container { background-color: #0B0E14 !important; color: #FFFFFF !important; }
-.gr-box, .gr-panel, .gr-form { background-color: #151B28 !important; border: 1px solid #1E293B !important; border-radius: 12px !important; }
-button.primary { background: #8B5CF6 !important; color: #FFFFFF !important; border: none !important; font-weight: bold !important; }
-.status-ok { color: #10B981 !important; font-weight: bold !important; }
+body, .gradio-container { background-color: #0B0E14 !important; color: #F8FAFC !important; }
+.gr-box, .gr-panel { background-color: #151B28 !important; border: 1px solid #1E293B !important; border-radius: 16px !important; }
+button.primary { background-color: #8B5CF6 !important; border: none !important; color: #FFFFFF !important; font-weight: 700 !important; }
 """
 
 
-def fluxo_estudio(url, arquivo_mp4, apenas_cc, produto, dor):
-    res = m_entrada.processar_upload_mp4(arquivo_mp4) if arquivo_mp4 else m_entrada.importar_por_link(url, apenas_cc)
-    if not res["ok"]:
-        return f"❌ {res['erro']}", "", None
-    roteiro = m_diretor.gerar_roteiro_tiktok_shop(produto, dor)
-    cortes = m_diretor.extrair_cortes_narrativos(res["caminho"])
-    ini, fim = (cortes[0]["inicio"], cortes[0]["fim"]) if cortes else (0.0, 30.0)
-    render = m_editor.renderizar_master_vertical(res["caminho"], roteiro, ini, fim)
-    if not render["ok"]:
-        return f"❌ {render['erro']}", roteiro, None
-    return f"✅ Renderizado ({render['selo']})", roteiro, render["caminho"]
+def executar_fluxo(link, arquivo_mp4, produto, dor, vel, tom, emocao):
+    res_in = entrada_mod.processar_upload_mp4(arquivo_mp4) if arquivo_mp4 else entrada_mod.importar_por_link(link)
+    if not res_in.get("ok"):
+        return f"❌ {res_in.get('erro')}", "", None
 
+    video_base = res_in["caminho"]
+    roteiro = diretor_mod.gerar_roteiro_tiktok_shop(produto, dor) if produto.strip() else ""
+    cortes = diretor_mod.extrair_cortes_narrativos(video_base, duracao_alvo=30)
+    corte_top = cortes if cortes else {"inicio": 0.0, "fim": 30.0, "roteiro": roteiro}
+    texto_final = roteiro or corte_top.get("roteiro", "")
 
-def listar_galeria():
-    pasta = "workspace/galeria"
-    if not os.path.exists(pasta):
-        return []
-    return [os.path.join(pasta, f) for f in sorted(os.listdir(pasta), reverse=True) if f.endswith(".mp4")]
+    res_edit = editor_mod.renderizar_master_vertical(video_base, corte_top["inicio"], corte_top["fim"], texto_final)
+    if not res_edit.get("ok"):
+        return f"❌ {res_edit.get('erro')}", texto_final, None
+
+    return "✅ Vídeo 1080x1920 60FPS renderizado na GPU!", texto_final, res_edit["arquivo"]
 
 
 with gr.Blocks(css=CSS_OLED, title="glichando Studio Pro") as app:
-    gr.HTML("<div style='display:flex;justify-content:space-between;align-items:center;padding:8px 4px;'><b style='font-size:18px;color:#FFF;'>⚡ glichando Studio Pro</b><span style='background:rgba(16,185,129,0.15);color:#10B981;padding:4px 10px;border-radius:99px;font-size:12px;'>● GPU ONLINE</span></div>")
+    gr.Markdown("## ⚡ glichando Studio Pro  |  `● GPU ONLINE`")
 
     with gr.Tabs():
-        with gr.Tab("🎬 Estúdio"):
-            url_in = gr.Textbox(label="Link YouTube, Twitch ou Kick", placeholder="Cole a URL aqui...")
+        with gr.Tab("Estúdio"):
+            link_in = gr.Textbox(label="Link YouTube, Twitch ou Kick", placeholder="Cole a URL aqui...")
             mp4_in = gr.File(label="Ou faça Upload MP4", file_types=[".mp4"])
-            cc_in = gr.Checkbox(label="Apenas Creative Commons", value=True)
             prod_in = gr.Textbox(label="Produto TikTok Shop (Opcional)", placeholder="Ex: Mini Projetor Portátil")
-            dor_in = gr.Textbox(label="Dor do Público", placeholder="Ex: assistir filmes no quarto sem TV")
-            btn_criar = gr.Button("🚀 Importar e Renderizar 1080x1920 60FPS", variant="primary")
-            status_out = gr.Textbox(label="Status do Pipeline", interactive=False)
+            dor_in = gr.Textbox(label="Dor do Público (Opcional)", placeholder="Ex: Tela pequena do celular")
+            btn_gerar = gr.Button("🚀 Importar e Renderizar 1080x1920 60FPS", variant="primary")
+            status_out = gr.Textbox(label="Status do Servidor", interactive=False)
             roteiro_out = gr.Textbox(label="Roteiro Gerado", lines=3)
-            video_out = gr.Video(label="Preview Master")
-            btn_criar.click(fluxo_estudio, [url_in, mp4_in, cc_in, prod_in, dor_in], [status_out, roteiro_out, video_out])
+            video_out = gr.Video(label="Preview Master 1080x1920")
 
-        with gr.Tab("🎙️ Identidade"):
-            voz_in = gr.Audio(label="Sua Voz Mestre (1 a 3 min WAV/MP3)", type="filepath")
-            btn_voz = gr.Button("Salvar Voz", variant="primary")
-            avatar_in = gr.File(label="Foto ou Vídeo Base do Apresentador", file_types=[".mp4", ".jpg", ".png"])
-            btn_avatar = gr.Button("Salvar Avatar", variant="primary")
-            id_status = gr.Textbox(label="Status da Identidade", interactive=False)
-            btn_voz.click(lambda a: f"✅ Voz salva!" if m_voz.salvar_amostra_voz(a)["ok"] else "❌ Erro no áudio", voz_in, id_status)
-            btn_avatar.click(lambda f: f"✅ Avatar salvo!" if m_avatar.salvar_base_avatar(f)["ok"] else "❌ Erro na mídia", avatar_in, id_status)
+        with gr.Tab("Identidade"):
+            gr.Markdown("### 🎙️ Calibração de Voz por Blocos (Aprove só o que ficar bom)")
+            status_voz = gr.Textbox(label="Status da Voz Mestre", value="Grave e aprove os 3 blocos abaixo.", interactive=False)
 
-        with gr.Tab("📂 Galeria"):
-            btn_atualizar = gr.Button("🔄 Atualizar Galeria", variant="primary")
-            galeria_out = gr.Gallery(label="Vídeos 1080x1920 60FPS (Selo Anti-Ban)", columns=2)
-            btn_atualizar.click(listar_galeria, None, galeria_out)
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            aud_1 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 1")
+            btn_b1 = gr.Button("✅ Aprovar e Salvar Bloco 1")
 
-app.launch(share=True, debug=False)
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            aud_2 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 2")
+            btn_b2 = gr.Button("✅ Aprovar e Salvar Bloco 2")
+
+            gr.Markdown(f"**{voz_mod.TEXTOS_CALIBRACAO}**")
+            aud_3 = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Gravar Bloco 3")
+            btn_b3 = gr.Button("✅ Aprovar e Salvar Bloco 3")
+
+            gr.Markdown("### 🎛️ Mesa de Controle de Voz")
+            vel_in = gr.Slider(0.8, 1.35, value=1.05, step=0.05, label="Velocidade da Fala")
+            tom_in = gr.Slider(-3.0, 3.0, value=0.0, step=0.5, label="Tom da Voz (Grave / Agudo)")
+            emo_in = gr.Slider(0.3, 1.0, value=0.75, step=0.05, label="Expressividade / Emoção")
+
+            img_in = gr.Image(type="filepath", label="Foto Base do Avatar")
+            btn_av = gr.Button("Salvar Imagem do Avatar")
+            status_av = gr.Textbox(label="Status do Avatar", interactive=False)
+
+        with gr.Tab("Galeria"):
+            gr.Markdown("Seus vídeos renderizados em **1080x1920 60FPS** ficam prontos para baixar na aba Estúdio.")
+
+    btn_b1.click(lambda a: voz_mod.aprovar_bloco_voz(1, a), inputs=[aud_1], outputs=[status_voz])
+    btn_b2.click(lambda a: voz_mod.aprovar_bloco_voz(2, a), inputs=[aud_2], outputs=[status_voz])
+    btn_b3.click(lambda a: voz_mod.aprovar_bloco_voz(3, a), inputs=[aud_3], outputs=[status_voz])
+    btn_av.click(lambda i: avatar_mod.salvar_avatar_base(i).get("msg", "Salvo!"), inputs=[img_in], outputs=[status_av])
+    btn_gerar.click(executar_fluxo, inputs=[link_in, mp4_in, prod_in, dor_in, vel_in, tom_in, emo_in], outputs=[status_out, roteiro_out, video_out])
+
+if __name__ == "__main__":
+    app.launch(share=True, server_name="0.0.0.0", server_port=7860)
+    
