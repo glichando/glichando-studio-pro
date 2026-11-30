@@ -2,7 +2,9 @@ import os
 import re
 import subprocess
 import time
-from moviepy.editor import AudioFileClip, CompositeVideoClip, TextClip, VideoFileClip
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from moviepy.editor import AudioFileClip, CompositeVideoClip, ImageClip, VideoFileClip
 
 PASTA_GALERIA = "workspace/galeria"
 os.makedirs(PASTA_GALERIA, exist_ok=True)
@@ -17,26 +19,47 @@ def recorte_rapido_ffmpeg(entrada: str, inicio: float, fim: float, saida_temp: s
     return saida_temp if os.path.exists(saida_temp) else entrada
 
 
+def _gerar_placa_legenda(frase: str, largura: int) -> np.ndarray:
+    img = Image.new("RGBA", (largura, 260), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    try:
+        fonte = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 54)
+    except Exception:
+        fonte = ImageFont.load_default()
+
+    linhas, atual = [], []
+    for p in frase.split():
+        atual.append(p)
+        if len(" ".join(atual)) > 22:
+            linhas.append(" ".join(atual))
+            atual = []
+    if atual:
+        linhas.append(" ".join(atual))
+
+    y = 30
+    for linha in linhas[:3]:
+        bbox = draw.textbbox((0, 0), linha, font=fonte)
+        w_txt = bbox - bbox
+        x = (largura - w_txt) // 2
+        draw.text((x, y), linha, font=fonte, fill=(255, 230, 0, 255), stroke_width=4, stroke_fill=(0, 0, 0, 255))
+        y += 68
+    return np.array(img)
+
+
 def _criar_legendas_dinamicas(texto: str, duracao: float, largura: int) -> list:
     limpo = re.sub(r"\[.*?\]", "", texto or "").strip()
     palavras = limpo.split()
     if not palavras:
         return []
-
-    blocos = [" ".join(palavras[i:i + 4]).upper() for i in range(0, len(palavras), 4)]
-    tempo_por_bloco = duracao / max(1, len(blocos))
-    clipes_texto = []
-
-    for idx, frase in enumerate(blocos):
-        try:
-            txt = TextClip(
-                frase, fontsize=62, color="yellow", stroke_color="black",
-                stroke_width=3, method="caption", size=(largura - 140, None)
-            ).set_start(idx * tempo_por_bloco).set_duration(tempo_por_bloco).set_position(("center", 1280))
-            clipes_texto.append(txt)
-        except Exception:
-            break
-    return clipes_texto
+    blocos = [" ".join(palavras[i:i + 5]).upper() for i in range(0, len(palavras), 5)]
+    tempo_bloco = duracao / max(1, len(blocos))
+    return [
+        ImageClip(_gerar_placa_legenda(f, largura))
+        .set_start(i * tempo_bloco)
+        .set_duration(tempo_bloco)
+        .set_position(("center", 1250))
+        for i, f in enumerate(blocos)
+    ]
 
 
 def renderizar_master_vertical(
@@ -59,7 +82,6 @@ def renderizar_master_vertical(
         with VideoFileClip(fonte) as clipe:
             duracao_max = min(clipe.duration, max(1.0, fim - inicio))
             corte = clipe.subclip(0, duracao_max)
-
             largura_alvo, altura_alvo = 1080, 1920
             escala = max(largura_alvo / corte.w, altura_alvo / corte.h)
             corte = corte.resize(escala).crop(
@@ -77,7 +99,6 @@ def renderizar_master_vertical(
                 camadas.extend(_criar_legendas_dinamicas(roteiro, corte.duration, largura_alvo))
 
             final = CompositeVideoClip(camadas) if len(camadas) > 1 else corte
-
             try:
                 final.write_videofile(
                     saida, fps=60, codec="h264_nvenc", audio_codec="aac",
