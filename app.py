@@ -79,9 +79,9 @@ with gr.Blocks(css=CSS_OLED, title="glichando Studio Pro") as app:
             prod_in = gr.Textbox(label="Produto TikTok Shop (Opcional)", placeholder="Ex: Mini Projetor Portátil")
             dor_in = gr.Textbox(label="Dor do Público (Opcional)", placeholder="Ex: Tela pequena do celular")
             with gr.Row():
-                chk_voz = gr.Checkbox(label="🎙️ Narrar com Minha Voz", value=False)
+                chk_voz = gr.Checkbox(label="🎙️ Narrar Roteiro com IA", value=True)
                 chk_leg = gr.Checkbox(label="💬 Legendas Dinâmicas", value=True)
-                qtd_in = gr.Slider(1, 5, value=1, step=1, label="Qtd. Cortes")
+                qtd_in = gr.Slider(1, 5, value=2, step=1, label="Qtd. Cortes")
             btn_gerar = gr.Button("🚀 Produzir Vídeos 1080x1920 60FPS", variant="primary")
             status_out = gr.Textbox(label="Status do Servidor", interactive=False)
             roteiro_out = gr.Textbox(label="Roteiro / Fala Extraída", lines=3)
