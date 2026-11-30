@@ -1,52 +1,72 @@
 import os
 import shutil
+import subprocess
 import yt_dlp
 
 PASTA_ENTRADA = "workspace/entrada"
 os.makedirs(PASTA_ENTRADA, exist_ok=True)
+ARGS_YT = {"youtube": {"player_client": ["android", "web"]}}
 
 
 def verificar_creative_commons(info: dict) -> bool:
     licenca = str(info.get("license", "")).lower()
     descricao = str(info.get("description", "")).lower()
-    termos_cc = ["creative commons", "cc by", "cc-by", "atribuição"]
-    return any(termo in licenca or termo in descricao for termo in termos_cc)
+    termos = ["creative commons", "cc by", "cc-by", "atribuição"]
+    return any(t in licenca or t in descricao for t in termos)
+
+
+def obter_previa_link(url: str) -> dict:
+    if not url or not url.startswith(("http://", "https://")):
+        return {"ok": False, "erro": "Cole um link válido para ver a prévia."}
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "extractor_args": ARGS_YT}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        eh_cc = verificar_creative_commons(info)
+        duracao_min = round(info.get("duration", 0) / 60, 1)
+        return {
+            "ok": True,
+            "titulo": info.get("title", "Sem título"),
+            "capa": info.get("thumbnail", ""),
+            "duracao": f"{duracao_min} min",
+            "licenca": "✅ Creative Commons (Livre)" if eh_cc else "⚠️ Licença Padrão (Direitos Autorais)",
+            "eh_cc": eh_cc
+        }
+    except Exception as e:
+        return {"ok": False, "erro": f"Não foi possível ler o link: {str(e)}"}
+
+
+def baixar_apenas_audio(url: str) -> dict:
+    for arq in os.listdir(PASTA_ENTRADA):
+        if arq.startswith("audio_analise"):
+            os.remove(os.path.join(PASTA_ENTRADA, arq))
+    saida = os.path.join(PASTA_ENTRADA, "audio_analise.%(ext)s")
+    opts = {"format": "worstaudio/bestaudio", "outtmpl": saida, "quiet": True, "extractor_args": ARGS_YT}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            dados = ydl.extract_info(url, download=True)
+            arq = ydl.prepare_filename(dados)
+        return {"ok": True, "audio": arq, "titulo": dados.get("title", "Audio")}
+    except Exception as e:
+        return {"ok": False, "erro": f"Falha ao extrair áudio leve: {str(e)}"}
+
+
+def baixar_trecho_video(url: str, inicio: float, fim: float, saida_mp4: str) -> bool:
+    cmd = ["yt-dlp", "-f", "best[ext=mp4]/best", "--get-url", url]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    stream_url = res.stdout.strip().splitlines() if res.stdout.strip() else ""
+    if not stream_url:
+        return False
+    ff = ["ffmpeg", "-y", "-ss", str(inicio), "-to", str(fim), "-i", stream_url, "-c", "copy", saida_mp4]
+    subprocess.run(ff, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return os.path.exists(saida_mp4)
 
 
 def processar_upload_mp4(caminho_temp: str) -> dict:
     if not caminho_temp or not os.path.exists(caminho_temp):
         return {"ok": False, "erro": "Arquivo MP4 não encontrado."}
-    nome_limpo = os.path.basename(caminho_temp).replace(" ", "_")
-    destino = os.path.join(PASTA_ENTRADA, nome_limpo)
+    nome = os.path.basename(caminho_temp).replace(" ", "_")
+    destino = os.path.join(PASTA_ENTRADA, nome)
     shutil.copy2(caminho_temp, destino)
-    return {"ok": True, "caminho": destino, "titulo": nome_limpo}
-
-
-def importar_por_link(url: str, apenas_cc: bool = True) -> dict:
-    if not url or not url.startswith(("http://", "https://")):
-        return {"ok": False, "erro": "Insira uma URL válida (YouTube, Twitch ou Kick)."}
-
-    opcoes_info = {"quiet": True, "no_warnings": True, "skip_download": True}
-    try:
-        with yt_dlp.YoutubeDL(opcoes_info) as ydl:
-            info = ydl.extract_info(url, download=False)
-
-        if apenas_cc and not verificar_creative_commons(info):
-            return {"ok": False, "erro": "Bloqueado: vídeo sem licença Creative Commons."}
-
-        saida = os.path.join(PASTA_ENTRADA, "%(id)s.%(ext)s")
-        opcoes_download = {
-            "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-            "outtmpl": saida,
-            "quiet": True,
-            "merge_output_format": "mp4"
-        }
-        with yt_dlp.YoutubeDL(opcoes_download) as ydl:
-            dados = ydl.extract_info(url, download=True)
-            arquivo_final = ydl.prepare_filename(dados)
-            if not arquivo_final.endswith(".mp4"):
-                arquivo_final = os.path.splitext(arquivo_final) + ".mp4"
-
-        return {"ok": True, "caminho": arquivo_final, "titulo": dados.get("title", "Video")}
-    except Exception as e:
-        return {"ok": False, "erro": f"Falha ao importar link: {str(e)}"}
+    return {"ok": True, "caminho": destino, "titulo": nome}
+    
