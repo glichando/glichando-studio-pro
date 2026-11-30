@@ -52,15 +52,20 @@ def baixar_apenas_audio(url: str) -> dict:
 
 
 def baixar_trecho_video(url: str, inicio: float, fim: float, saida_mp4: str) -> bool:
-    cmd = ["yt-dlp", "-f", "best[ext=mp4]/best", "--get-url", url]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    linhas = res.stdout.strip().splitlines()
-    stream_url = linhas if linhas else ""
-    if not stream_url:
+    if os.path.exists(saida_mp4):
+        os.remove(saida_mp4)
+    opts = {"format": "best[ext=mp4]/best", "quiet": True, "extractor_args": ARGS_YT}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            stream_url = info.get("url", "")
+        if not stream_url:
+            return False
+        ff = ["ffmpeg", "-y", "-ss", str(inicio), "-to", str(fim), "-i", stream_url, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", saida_mp4]
+        subprocess.run(ff, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return os.path.exists(saida_mp4)
+    except Exception:
         return False
-    ff = ["ffmpeg", "-y", "-ss", str(inicio), "-to", str(fim), "-i", stream_url, "-c", "copy", saida_mp4]
-    subprocess.run(ff, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return os.path.exists(saida_mp4)
 
 
 def processar_upload_mp4(caminho_temp: str) -> dict:
