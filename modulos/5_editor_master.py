@@ -37,12 +37,12 @@ def renderizar_master_vertical(
             corte = clipe.subclip(0, duracao_max)
 
             largura_alvo, altura_alvo = 1080, 1920
-            corte = corte.resize(height=altura_alvo)
-            if corte.w > largura_alvo:
-                x_centro = corte.w / 2
-                corte = corte.crop(x1=x_centro - (largura_alvo / 2), width=largura_alvo)
-            else:
-                corte = corte.resize(width=largura_alvo)
+            escala = max(largura_alvo / corte.w, altura_alvo / corte.h)
+            corte = corte.resize(escala)
+            corte = corte.crop(
+                x_center=corte.w / 2, y_center=corte.h / 2,
+                width=largura_alvo, height=altura_alvo
+            )
 
             corte = corte.fl_image(lambda img: (img * 1.02).clip(0, 255).astype("uint8"))
 
@@ -63,4 +63,4 @@ def renderizar_master_vertical(
         return {"ok": True, "arquivo": saida}
     except Exception as e:
         return {"ok": False, "erro": f"Erro na renderização GPU: {str(e)}"}
-        
+        w
