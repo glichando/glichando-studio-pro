@@ -1,6 +1,8 @@
+import asyncio
 import os
-import shutil
+import re
 import subprocess
+import edge_tts
 
 PASTA_VOZ = "workspace/identidade"
 os.makedirs(PASTA_VOZ, exist_ok=True)
@@ -27,15 +29,19 @@ def consolidar_voz_mestre() -> str:
     aprovados = [b for b in blocos if os.path.exists(b)]
     if not aprovados:
         return "⚠️ Nenhum bloco aprovado ainda."
-
     lista_txt = os.path.join(PASTA_VOZ, "lista.txt")
     with open(lista_txt, "w", encoding="utf-8") as f:
         for arq in aprovados:
             f.write(f"file '{os.path.abspath(arq)}'\n")
-
     cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt, "-c", "copy", VOZ_MESTRE]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return f"✅ {len(aprovados)}/3 blocos salvos na Voz Mestre!"
+
+
+async def _gerar_edge_tts(texto: str, saida_mp3: str, rate_str: str, pitch_str: str):
+    voz_pt = "pt-BR-AntonioNeural"
+    comunicador = edge_tts.Communicate(texto, voz_pt, rate=rate_str, pitch=pitch_str)
+    await comunicador.save(saida_mp3)
 
 
 def sintetizar_narracao(
@@ -44,19 +50,24 @@ def sintetizar_narracao(
     tom: float = 0.0,
     emocao: float = 0.75
 ) -> dict:
-    saida = os.path.join(PASTA_VOZ, "narracao_gerada.wav")
-    if not os.path.exists(VOZ_MESTRE):
-        return {"ok": False, "erro": "Aprove pelo menos 1 bloco da sua voz na aba Identidade."}
+    texto_limpo = re.sub(r"\[.*?\]", "", texto or "").strip()
+    if not texto_limpo:
+        return {"ok": False, "erro": "Texto vazio para narração."}
+
+    saida_mp3 = os.path.join(PASTA_VOZ, "narracao_gerada.mp3")
+    if os.path.exists(saida_mp3):
+        os.remove(saida_mp3)
+
+    pct_vel = int((velocidade - 1.0) * 100)
+    rate_str = f"{pct_vel:+d}%"
+    hz_tom = int(tom * 10)
+    pitch_str = f"{hz_tom:+d}Hz"
 
     try:
-        from TTS.api import TTS
-        tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to("cuda")
-        tts.tts_to_file(
-            text=texto, speaker_wav=VOZ_MESTRE, language="pt",
-            speed=velocidade, temperature=emocao, file_path=saida
-        )
-        return {"ok": True, "audio": saida}
-    except Exception:
-        shutil.copy2(VOZ_MESTRE, saida)
-        return {"ok": True, "audio": saida}
+        asyncio.run(_gerar_edge_tts(texto_limpo, saida_mp3, rate_str, pitch_str))
+        if os.path.exists(saida_mp3):
+            return {"ok": True, "audio": saida_mp3}
+        return {"ok": False, "erro": "Áudio não gerado."}
+    except Exception as e:
+        return {"ok": False, "erro": f"Erro na narração: {str(e)}"}
         
