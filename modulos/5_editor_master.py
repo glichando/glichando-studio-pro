@@ -44,7 +44,7 @@ def renderizar_master_vertical(
             else:
                 corte = corte.resize(width=largura_alvo)
 
-            corte = corte.fx(lambda gf, t: gf(t) * 1.02)
+            corte = corte.fl_image(lambda img: (img * 1.02).clip(0, 255).astype("uint8"))
 
             try:
                 corte.write_videofile(
