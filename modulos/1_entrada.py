@@ -5,7 +5,7 @@ import yt_dlp
 
 PASTA_ENTRADA = "workspace/entrada"
 os.makedirs(PASTA_ENTRADA, exist_ok=True)
-ARGS_YT = {"youtube": {"player_client": ["android", "web"]}}
+ARGS_YT = {"youtube": {"player_client": ["web", "android"]}}
 
 
 def verificar_creative_commons(info: dict) -> bool:
@@ -41,7 +41,7 @@ def baixar_apenas_audio(url: str) -> dict:
         if arq.startswith("audio_analise"):
             os.remove(os.path.join(PASTA_ENTRADA, arq))
     saida = os.path.join(PASTA_ENTRADA, "audio_analise.%(ext)s")
-    opts = {"format": "worstaudio/bestaudio", "outtmpl": saida, "quiet": True, "extractor_args": ARGS_YT}
+    opts = {"format": "bestaudio/best", "outtmpl": saida, "quiet": True, "extractor_args": ARGS_YT}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             dados = ydl.extract_info(url, download=True)
@@ -54,7 +54,8 @@ def baixar_apenas_audio(url: str) -> dict:
 def baixar_trecho_video(url: str, inicio: float, fim: float, saida_mp4: str) -> bool:
     cmd = ["yt-dlp", "-f", "best[ext=mp4]/best", "--get-url", url]
     res = subprocess.run(cmd, capture_output=True, text=True)
-    stream_url = res.stdout.strip().splitlines() if res.stdout.strip() else ""
+    linhas = res.stdout.strip().splitlines()
+    stream_url = linhas if linhas else ""
     if not stream_url:
         return False
     ff = ["ffmpeg", "-y", "-ss", str(inicio), "-to", str(fim), "-i", stream_url, "-c", "copy", saida_mp4]
