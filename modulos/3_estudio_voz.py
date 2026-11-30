@@ -4,6 +4,7 @@ import re
 import subprocess
 import edge_tts
 
+os.environ["COQUI_TOS_AGREED"] = "1"
 PASTA_VOZ = "workspace/identidade"
 os.makedirs(PASTA_VOZ, exist_ok=True)
 VOZ_MESTRE = os.path.join(PASTA_VOZ, "minha_voz_mestre.wav")
@@ -39,8 +40,7 @@ def consolidar_voz_mestre() -> str:
 
 
 async def _gerar_edge_tts(texto: str, saida_mp3: str, rate_str: str, pitch_str: str):
-    voz_pt = "pt-BR-AntonioNeural"
-    comunicador = edge_tts.Communicate(texto, voz_pt, rate=rate_str, pitch=pitch_str)
+    comunicador = edge_tts.Communicate(texto, "pt-BR-AntonioNeural", rate=rate_str, pitch=pitch_str)
     await comunicador.save(saida_mp3)
 
 
@@ -54,20 +54,30 @@ def sintetizar_narracao(
     if not texto_limpo:
         return {"ok": False, "erro": "Texto vazio para narração."}
 
+    if os.path.exists(VOZ_MESTRE):
+        saida_wav = os.path.join(PASTA_VOZ, "narracao_clonada.wav")
+        if os.path.exists(saida_wav):
+            os.remove(saida_wav)
+        try:
+            import torch
+            from TTS.api import TTS
+            disp = "cuda" if torch.cuda.is_available() else "cpu"
+            tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(disp)
+            tts.tts_to_file(
+                text=texto_limpo, speaker_wav=VOZ_MESTRE, language="pt",
+                speed=velocidade, temperature=emocao, file_path=saida_wav
+            )
+            if os.path.exists(saida_wav):
+                return {"ok": True, "audio": saida_wav}
+        except Exception:
+            pass
+
     saida_mp3 = os.path.join(PASTA_VOZ, "narracao_gerada.mp3")
-    if os.path.exists(saida_mp3):
-        os.remove(saida_mp3)
-
-    pct_vel = int((velocidade - 1.0) * 100)
-    rate_str = f"{pct_vel:+d}%"
-    hz_tom = int(tom * 10)
-    pitch_str = f"{hz_tom:+d}Hz"
-
+    rate_str = f"{int((velocidade - 1.0) * 100):+d}%"
+    pitch_str = f"{int(tom * 10):+d}Hz"
     try:
         asyncio.run(_gerar_edge_tts(texto_limpo, saida_mp3, rate_str, pitch_str))
-        if os.path.exists(saida_mp3):
-            return {"ok": True, "audio": saida_mp3}
-        return {"ok": False, "erro": "Áudio não gerado."}
+        return {"ok": True, "audio": saida_mp3} if os.path.exists(saida_mp3) else {"ok": False, "erro": "Falha no áudio."}
     except Exception as e:
         return {"ok": False, "erro": f"Erro na narração: {str(e)}"}
         
